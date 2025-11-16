@@ -129,36 +129,6 @@ async function getAllVolumes() {
 }
 
 /**
- * Update badge for a specific tab
- */
-async function updateBadgeForTab(tabId, origin) {
-  try {
-    const gain = await getVolume(origin);
-    const percent = Math.round(gain * 100);
-    
-    if (percent === 100) {
-      // Clear badge at default volume
-      chrome.action.setBadgeText({ text: '', tabId });
-    } else {
-      chrome.action.setBadgeText({ text: String(percent), tabId });
-      
-      // Color-code the badge
-      if (percent === 0) {
-        chrome.action.setBadgeBackgroundColor({ color: '#dc3545', tabId }); // Red
-      } else if (percent < 100) {
-        chrome.action.setBadgeBackgroundColor({ color: '#ffc107', tabId }); // Yellow
-      } else {
-        chrome.action.setBadgeBackgroundColor({ color: '#28a745', tabId }); // Green
-      }
-    }
-    
-    console.log('[Service Worker] Badge updated for tab', tabId, ':', percent + '%');
-  } catch (error) {
-    console.error('[Service Worker] Failed to update badge:', error);
-  }
-}
-
-/**
  * Message handler
  */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -169,11 +139,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Request from content script or popup
       getVolume(message.origin).then(gain => {
         sendResponse({ success: true, gain });
-        
-        // Update badge if request came from content script (has sender.tab)
-        if (sender.tab && sender.tab.id) {
-          updateBadgeForTab(sender.tab.id, message.origin);
-        }
       });
       return true; // Async response
       
@@ -181,22 +146,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Request from popup
       saveVolume(message.origin, message.gain, message.immediate || false);
       sendResponse({ success: true });
-      
-      // Update badge if tabId provided
-      if (message.tabId) {
-        updateBadgeForTab(message.tabId, message.origin);
-      }
       return false;
       
     case 'resetVolume':
       // Request from popup
       resetVolume(message.origin);
       sendResponse({ success: true });
-      
-      // Clear badge if tabId provided
-      if (message.tabId) {
-        chrome.action.setBadgeText({ text: '', tabId: message.tabId });
-      }
       return false;
       
     case 'getAllVolumes':
@@ -224,51 +179,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 /**
- * Update badge when tab is updated (URL change, reload)
- */
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  // Only update when the page has finished loading
-  if (changeInfo.status === 'complete' && tab.url) {
-    try {
-      const url = new URL(tab.url);
-      const origin = url.origin;
-      
-      // Skip special URLs
-      if (origin.startsWith('chrome://') || origin.startsWith('chrome-extension://') || 
-          origin.startsWith('edge://') || origin.startsWith('about:')) {
-        chrome.action.setBadgeText({ text: '', tabId });
-        return;
-      }
-      
-      updateBadgeForTab(tabId, origin);
-    } catch (error) {
-      // Invalid URL, clear badge
-      chrome.action.setBadgeText({ text: '', tabId });
-    }
-  }
-});
-
-/**
- * Update badge when switching tabs
+ * Update badge when tab becomes active or URL changes
  */
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
-    if (tab.url) {
+    if (tab.url && (tab.url.startsWith('http://') || tab.url.startsWith('https://'))) {
       const url = new URL(tab.url);
       const origin = url.origin;
+      const gain = await getVolume(origin);
+      const percent = Math.round(gain * 100);
       
-      // Skip special URLs
-      if (origin.startsWith('chrome://') || origin.startsWith('chrome-extension://') || 
-          origin.startsWith('edge://') || origin.startsWith('about:')) {
-        chrome.action.setBadgeText({ text: '', tabId: activeInfo.tabId });
-        return;
-      }
-      
-      updateBadgeForTab(activeInfo.tabId, origin);
+      await chrome.action.setBadgeText({ text: percent !== 100 ? `${percent}` : '', tabId: activeInfo.tabId });
+      await chrome.action.setBadgeBackgroundColor({ color: percent > 100 ? '#28a745' : (percent < 100 ? '#dc3545' : '#007bff'), tabId: activeInfo.tabId });
     }
   } catch (error) {
-    console.error('[Service Worker] Failed to update badge on tab switch:', error);
+    console.error('[Service Worker] Failed to update badge on tab change:', error);
+  }
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (changeInfo.url) {
+    try {
+      const url = new URL(changeInfo.url);
+      const origin = url.origin;
+      const gain = await getVolume(origin);
+      const percent = Math.round(gain * 100);
+      
+      await chrome.action.setBadgeText({ text: percent !== 100 ? `${percent}` : '', tabId: tabId });
+      await chrome.action.setBadgeBackgroundColor({ color: percent > 100 ? '#28a745' : (percent < 100 ? '#dc3545' : '#007bff'), tabId: tabId });
+    } catch (error) {
+      // URL might not be http/https, ignore
+    }
   }
 });
 

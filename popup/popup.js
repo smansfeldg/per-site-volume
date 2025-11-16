@@ -9,8 +9,8 @@
   // UI Elements
   const volumeSlider = document.getElementById('volumeSlider');
   const volumePercent = document.getElementById('volumePercent');
-  const volumeStatus = document.getElementById('volumeStatus');
   const currentOriginEl = document.getElementById('currentOrigin');
+  const saveButton = document.getElementById('saveButton');
   const resetButton = document.getElementById('resetButton');
   const statusMessage = document.getElementById('statusMessage');
   const optionsLink = document.getElementById('optionsLink');
@@ -18,10 +18,11 @@
   // State
   let currentOrigin = null;
   let currentTabId = null;
-  let currentGain = 1.0; // Current gain value
+  let savedGain = 1.0; // Last saved value
+  let pendingGain = 1.0; // Current slider value
   let debounceTimer = null;
   
-  const DEBOUNCE_DELAY = 500; // ms - auto-save delay
+  const DEBOUNCE_DELAY = 300; // ms
   
   /**
    * Display status message
@@ -43,46 +44,14 @@
     const percent = Math.round(gain * 100);
     volumePercent.textContent = `${percent}%`;
     volumeSlider.value = percent;
-    
-    // Update visual state
-    volumePercent.classList.remove('boosted', 'muted');
-    
-    if (percent === 0) {
-      volumePercent.classList.add('muted');
-      volumeStatus.textContent = 'Muted';
-    } else if (percent < 100) {
-      volumePercent.classList.add('muted');
-      volumeStatus.textContent = 'Reduced';
-    } else if (percent === 100) {
-      volumeStatus.textContent = 'Default';
-    } else {
-      volumePercent.classList.add('boosted');
-      volumeStatus.textContent = 'Amplified';
-    }
-    
-    // Update badge
-    updateBadge(percent);
   }
   
   /**
-   * Update extension icon badge
+   * Enable/disable save button based on changes
    */
-  function updateBadge(percent) {
-    if (percent === 100) {
-      // Clear badge at default volume
-      chrome.action.setBadgeText({ text: '' });
-    } else {
-      chrome.action.setBadgeText({ text: String(percent) });
-      
-      // Color-code the badge
-      if (percent === 0) {
-        chrome.action.setBadgeBackgroundColor({ color: '#dc3545' }); // Red for mute
-      } else if (percent < 100) {
-        chrome.action.setBadgeBackgroundColor({ color: '#ffc107' }); // Yellow for reduced
-      } else {
-        chrome.action.setBadgeBackgroundColor({ color: '#28a745' }); // Green for amplified
-      }
-    }
+  function updateSaveButton() {
+    const hasChanges = Math.abs(pendingGain - savedGain) > 0.001;
+    saveButton.disabled = !hasChanges;
   }
   
   /**
@@ -105,10 +74,11 @@
   }
   
   /**
-   * Save volume with auto-save (debounced)
+   * Save volume to storage (debounced)
    */
   function saveVolumeDebounced(gain, immediate = false) {
-    currentGain = gain;
+    pendingGain = gain;
+    updateSaveButton();
     
     // Apply immediately to page
     applyVolumeToPage(gain);
@@ -119,13 +89,12 @@
     }
     
     if (immediate) {
-      // Save immediately (e.g., on reset)
+      // Save immediately
       saveVolumeToStorage(gain);
     } else {
-      // Auto-save after debounce delay
+      // Debounce storage write
       debounceTimer = setTimeout(() => {
         saveVolumeToStorage(gain);
-        showStatus('Auto-saved', false);
       }, DEBOUNCE_DELAY);
     }
   }
@@ -143,13 +112,20 @@
         type: 'saveVolume',
         origin: currentOrigin,
         gain: gain,
-        immediate: true,
-        tabId: currentTabId
+        immediate: true
       });
       
       if (response && response.success) {
-        currentGain = gain;
+        savedGain = gain;
+        updateSaveButton();
+        
+        // Update badge
+        const percent = Math.round(gain * 100);
+        chrome.action.setBadgeText({ text: percent !== 100 ? `${percent}` : '', tabId: currentTabId });
+        chrome.action.setBadgeBackgroundColor({ color: percent > 100 ? '#28a745' : (percent < 100 ? '#dc3545' : '#007bff') });
+        
         console.log('[Popup] Volume saved:', gain);
+        showStatus('Volume saved');
       }
     } catch (error) {
       console.error('[Popup] Failed to save volume:', error);
@@ -172,8 +148,16 @@
       });
       
       if (response && response.success) {
-        currentGain = response.gain;
+        savedGain = response.gain;
+        pendingGain = response.gain;
         updateVolumeDisplay(response.gain);
+        updateSaveButton();
+        
+        // Update badge
+        const percent = Math.round(response.gain * 100);
+        chrome.action.setBadgeText({ text: percent !== 100 ? `${percent}` : '', tabId: currentTabId });
+        chrome.action.setBadgeBackgroundColor({ color: percent > 100 ? '#28a745' : (percent < 100 ? '#dc3545' : '#007bff') });
+        
         console.log('[Popup] Loaded saved volume:', response.gain);
       }
     } catch (error) {
@@ -192,15 +176,20 @@
     try {
       const response = await chrome.runtime.sendMessage({
         type: 'resetVolume',
-        origin: currentOrigin,
-        tabId: currentTabId
+        origin: currentOrigin
       });
       
       if (response && response.success) {
-        currentGain = 1.0;
+        savedGain = 1.0;
+        pendingGain = 1.0;
         updateVolumeDisplay(1.0);
+        updateSaveButton();
         applyVolumeToPage(1.0);
-        showStatus('Reset to default');
+        
+        // Clear badge
+        chrome.action.setBadgeText({ text: '', tabId: currentTabId });
+        
+        showStatus('Volume reset to 100%');
         console.log('[Popup] Volume reset');
       }
     } catch (error) {
@@ -241,16 +230,23 @@
    * Event listeners
    */
   function setupEventListeners() {
-    // Volume slider input - immediate apply + auto-save
+    // Volume slider input
     volumeSlider.addEventListener('input', (e) => {
       const percent = parseInt(e.target.value, 10);
       const gain = percent / 100;
+      volumePercent.textContent = `${percent}%`;
       
-      // Update display immediately
-      updateVolumeDisplay(gain);
-      
-      // Apply to page immediately, auto-save after delay
+      // Apply immediately to page, debounce storage write
       saveVolumeDebounced(gain, false);
+    });
+    
+    // Save button
+    saveButton.addEventListener('click', () => {
+      // Force immediate save
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
+      saveVolumeToStorage(pendingGain);
     });
     
     // Reset button

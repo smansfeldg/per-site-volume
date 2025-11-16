@@ -22,12 +22,8 @@
     <!-- Volume slider -->
     <div class="volume-control">
       <label class="label" for="volumeSlider">
-        Volume
+        Volume: <span id="volumePercent" class="volume-value">100%</span>
       </label>
-      <div class="volume-display">
-        <span id="volumePercent" class="volume-value">100%</span>
-        <span id="volumeStatus" class="volume-status">Default</span>
-      </div>
       <input 
         type="range" 
         id="volumeSlider" 
@@ -46,7 +42,7 @@
     
     <!-- Action buttons -->
     <div class="actions">
-      <button id="resetButton" class="btn btn-reset">
+      <button id="resetButton" class="btn btn-secondary">
         Reset to 100%
       </button>
     </div>

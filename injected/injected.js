@@ -25,7 +25,6 @@
    */
   function updateAllGainNodes(newGain) {
     currentGain = newGain;
-    console.log('[Injected Script] Updating all gain nodes to', newGain);
     
     for (const gainNode of gainNodes) {
       try {
