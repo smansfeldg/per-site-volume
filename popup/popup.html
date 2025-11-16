@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Per-Site Volume Control</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <!-- Header -->
+    <div class="header">
+      <h1 class="title">Volume Control</h1>
+    </div>
+    
+    <!-- Current site display -->
+    <div class="site-info">
+      <label class="label">Current site:</label>
+      <div id="currentOrigin" class="origin-display">Loading...</div>
+    </div>
+    
+    <!-- Volume slider -->
+    <div class="volume-control">
+      <div class="volume-header">
+        <label class="label" for="volumeSlider">Volume</label>
+        <span id="volumePercent" class="volume-value">100%</span>
+      </div>
+      <input 
+        type="range" 
+        id="volumeSlider" 
+        min="0" 
+        max="200" 
+        value="100" 
+        step="1"
+        class="slider"
+      >
+      <div class="slider-labels">
+        <span>0%</span>
+        <span class="default-marker">100%</span>
+        <span>200%</span>
+      </div>
+      <div class="auto-save-hint">Changes save automatically</div>
+    </div>
+    
+    <!-- Action buttons -->
+    <div class="actions">
+      <button id="resetButton" class="btn btn-reset">
+        Reset to 100%
+      </button>
+    </div>
+    
+    <!-- Status message -->
+    <div id="statusMessage" class="status-message hidden"></div>
+    
+    <!-- Footer -->
+    <div class="footer">
+      <a href="#" id="optionsLink" class="link">View all settings</a>
+    </div>
+  </div>
+  
+  <script src="popup.js"></script>
+</body>
+</html>

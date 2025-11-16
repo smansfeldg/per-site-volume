@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Per-Site Volume Control",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "Control audio volume on a per-website basis with persistent settings",
+    "description": "Extension description"
+  }
+}
