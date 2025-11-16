@@ -34,6 +34,24 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 });
 
 /**
+ * Update badge for a specific tab
+ */
+async function updateBadge(tabId, gain) {
+  try {
+    const percent = Math.round(gain * 100);
+    const text = percent === 100 ? '' : `${percent}`;
+    const color = percent < 100 ? '#dc3545' : '#28a745';
+    
+    await chrome.action.setBadgeText({ text: text, tabId: tabId });
+    await chrome.action.setBadgeBackgroundColor({ color: color, tabId: tabId });
+    
+    console.log('[Service Worker] Badge updated for tab', tabId, '→', text || '(cleared)');
+  } catch (error) {
+    console.error('[Service Worker] Failed to update badge:', error);
+  }
+}
+
+/**
  * Load all volumes into memory cache
  */
 async function loadVolumeCache() {
@@ -60,12 +78,17 @@ async function getVolume(origin) {
 /**
  * Save volume for origin (with debouncing)
  */
-function saveVolume(origin, gain, immediate = false) {
+function saveVolume(origin, gain, immediate = false, tabId = null) {
   // Update memory cache immediately
   if (volumeCache === null) {
     volumeCache = {};
   }
   volumeCache[origin] = gain;
+  
+  // Update badge if tabId provided
+  if (tabId) {
+    updateBadge(tabId, gain);
+  }
   
   // Clear existing debounce timer
   if (debounceTimers.has(origin)) {
@@ -115,9 +138,14 @@ async function writeToStorage(origin, gain) {
 /**
  * Reset volume for origin (remove from storage)
  */
-async function resetVolume(origin) {
+async function resetVolume(origin, tabId = null) {
   console.log('[Service Worker] Resetting volume for', origin);
-  saveVolume(origin, 1.0, true);
+  saveVolume(origin, 1.0, true, tabId);
+  
+  // Clear badge
+  if (tabId) {
+    await updateBadge(tabId, 1.0);
+  }
 }
 
 /**
@@ -144,13 +172,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       
     case 'saveVolume':
       // Request from popup
-      saveVolume(message.origin, message.gain, message.immediate || false);
+      saveVolume(message.origin, message.gain, message.immediate || false, message.tabId || null);
       sendResponse({ success: true });
       return false;
       
     case 'resetVolume':
       // Request from popup
-      resetVolume(message.origin);
+      resetVolume(message.origin, message.tabId || null);
       sendResponse({ success: true });
       return false;
       
@@ -179,37 +207,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 /**
- * Update badge when tab becomes active or URL changes
+ * Update badge when tab is activated or updated
  */
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
-    if (tab.url && (tab.url.startsWith('http://') || tab.url.startsWith('https://'))) {
+    if (tab.url) {
       const url = new URL(tab.url);
       const origin = url.origin;
       const gain = await getVolume(origin);
-      const percent = Math.round(gain * 100);
-      
-      await chrome.action.setBadgeText({ text: percent !== 100 ? `${percent}` : '', tabId: activeInfo.tabId });
-      await chrome.action.setBadgeBackgroundColor({ color: percent > 100 ? '#28a745' : (percent < 100 ? '#dc3545' : '#007bff'), tabId: activeInfo.tabId });
+      await updateBadge(activeInfo.tabId, gain);
     }
   } catch (error) {
-    console.error('[Service Worker] Failed to update badge on tab change:', error);
+    // Ignore errors (e.g., chrome:// URLs)
   }
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  if (changeInfo.url) {
+  if (changeInfo.status === 'complete' && tab.url) {
     try {
-      const url = new URL(changeInfo.url);
+      const url = new URL(tab.url);
       const origin = url.origin;
       const gain = await getVolume(origin);
-      const percent = Math.round(gain * 100);
-      
-      await chrome.action.setBadgeText({ text: percent !== 100 ? `${percent}` : '', tabId: tabId });
-      await chrome.action.setBadgeBackgroundColor({ color: percent > 100 ? '#28a745' : (percent < 100 ? '#dc3545' : '#007bff'), tabId: tabId });
+      await updateBadge(tabId, gain);
     } catch (error) {
-      // URL might not be http/https, ignore
+      // Ignore errors
     }
   }
 });

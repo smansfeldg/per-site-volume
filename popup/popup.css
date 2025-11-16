@@ -135,11 +135,11 @@ body {
   display: flex;
   gap: 8px;
   margin-bottom: 16px;
+  justify-content: center;
 }
 
 .btn {
-  flex: 1;
-  padding: 10px 16px;
+  padding: 10px 20px;
   border: none;
   border-radius: 6px;
   font-size: 13px;
@@ -187,12 +187,13 @@ body {
 
 /* Status message */
 .status-message {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 12px;
   text-align: center;
   margin-bottom: 12px;
   transition: opacity 0.3s ease;
+  font-weight: 500;
 }
 
 .status-message.hidden {
