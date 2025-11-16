@@ -9,6 +9,7 @@
   // UI Elements
   const volumeSlider = document.getElementById('volumeSlider');
   const volumePercent = document.getElementById('volumePercent');
+  const volumeStatus = document.getElementById('volumeStatus');
   const currentOriginEl = document.getElementById('currentOrigin');
   const resetButton = document.getElementById('resetButton');
   const statusMessage = document.getElementById('statusMessage');
@@ -17,11 +18,10 @@
   // State
   let currentOrigin = null;
   let currentTabId = null;
-  let savedGain = 1.0; // Last saved value
-  let pendingGain = 1.0; // Current slider value
+  let currentGain = 1.0; // Current gain value
   let debounceTimer = null;
   
-  const DEBOUNCE_DELAY = 300; // ms
+  const DEBOUNCE_DELAY = 500; // ms - auto-save delay
   
   /**
    * Display status message
@@ -44,46 +44,44 @@
     volumePercent.textContent = `${percent}%`;
     volumeSlider.value = percent;
     
-    // Update visual state based on volume level
-    volumePercent.classList.remove('amplified', 'muted');
+    // Update visual state
+    volumePercent.classList.remove('boosted', 'muted');
+    
     if (percent === 0) {
       volumePercent.classList.add('muted');
-    } else if (percent > 100) {
-      volumePercent.classList.add('amplified');
+      volumeStatus.textContent = 'Muted';
+    } else if (percent < 100) {
+      volumePercent.classList.add('muted');
+      volumeStatus.textContent = 'Reduced';
+    } else if (percent === 100) {
+      volumeStatus.textContent = 'Default';
+    } else {
+      volumePercent.classList.add('boosted');
+      volumeStatus.textContent = 'Amplified';
     }
     
-    // Update slider color class based on volume level
-    updateSliderColor(percent);
+    // Update badge
+    updateBadge(percent);
   }
   
   /**
-   * Update slider thumb color based on volume level
+   * Update extension icon badge
    */
-  function updateSliderColor(percent) {
-    // Remove all volume classes
-    volumeSlider.classList.remove(
-      'volume-0-20', 'volume-20-40', 'volume-40-60',
-      'volume-60-80', 'volume-80-100', 'volume-100-150',
-      'volume-150-200', 'warning-glow'
-    );
-    
-    // Add appropriate class based on volume range
-    if (percent >= 0 && percent < 20) {
-      volumeSlider.classList.add('volume-0-20');
-    } else if (percent >= 20 && percent < 40) {
-      volumeSlider.classList.add('volume-20-40');
-    } else if (percent >= 40 && percent < 60) {
-      volumeSlider.classList.add('volume-40-60');
-    } else if (percent >= 60 && percent < 80) {
-      volumeSlider.classList.add('volume-60-80');
-    } else if (percent >= 80 && percent <= 100) {
-      volumeSlider.classList.add('volume-80-100');
-    } else if (percent > 100 && percent <= 150) {
-      volumeSlider.classList.add('volume-100-150');
-      volumeSlider.classList.add('warning-glow');
-    } else if (percent > 150) {
-      volumeSlider.classList.add('volume-150-200');
-      volumeSlider.classList.add('warning-glow');
+  function updateBadge(percent) {
+    if (percent === 100) {
+      // Clear badge at default volume
+      chrome.action.setBadgeText({ text: '' });
+    } else {
+      chrome.action.setBadgeText({ text: String(percent) });
+      
+      // Color-code the badge
+      if (percent === 0) {
+        chrome.action.setBadgeBackgroundColor({ color: '#dc3545' }); // Red for mute
+      } else if (percent < 100) {
+        chrome.action.setBadgeBackgroundColor({ color: '#ffc107' }); // Yellow for reduced
+      } else {
+        chrome.action.setBadgeBackgroundColor({ color: '#28a745' }); // Green for amplified
+      }
     }
   }
   
@@ -107,46 +105,13 @@
   }
   
   /**
-   * Update extension icon badge with volume percentage
-   */
-  async function updateBadge(gain) {
-    const percent = Math.round(gain * 100);
-    
-    // Always show badge (even at 100%)
-    await chrome.action.setBadgeText({ text: String(percent) });
-    
-    // Color code matching the slider gradient
-    let color;
-    if (percent >= 0 && percent < 20) {
-      color = '#A6E8D8'; // Light pastel teal
-    } else if (percent >= 20 && percent < 40) {
-      color = '#87C7F3'; // Neutral pastel blue
-    } else if (percent >= 40 && percent < 60) {
-      color = '#4AA3FF'; // Medium saturated blue
-    } else if (percent >= 60 && percent < 80) {
-      color = '#007AFF'; // Bright saturated blue
-    } else if (percent >= 80 && percent <= 100) {
-      color = '#0066DD'; // Deeper blue
-    } else if (percent > 100 && percent <= 150) {
-      color = '#FF9F3F'; // Orange alert
-    } else {
-      color = '#FF4D4D'; // Strong warning red
-    }
-    
-    await chrome.action.setBadgeBackgroundColor({ color });
-  }
-  
-  /**
-   * Save volume to storage (auto-save with debouncing)
+   * Save volume with auto-save (debounced)
    */
   function saveVolumeDebounced(gain, immediate = false) {
-    pendingGain = gain;
+    currentGain = gain;
     
     // Apply immediately to page
     applyVolumeToPage(gain);
-    
-    // Update badge
-    updateBadge(gain);
     
     // Clear existing timer
     if (debounceTimer) {
@@ -154,12 +119,13 @@
     }
     
     if (immediate) {
-      // Save immediately
+      // Save immediately (e.g., on reset)
       saveVolumeToStorage(gain);
     } else {
-      // Auto-save with debounce (300ms after last change)
+      // Auto-save after debounce delay
       debounceTimer = setTimeout(() => {
         saveVolumeToStorage(gain);
+        showStatus('Auto-saved', false);
       }, DEBOUNCE_DELAY);
     }
   }
@@ -177,13 +143,13 @@
         type: 'saveVolume',
         origin: currentOrigin,
         gain: gain,
-        immediate: true
+        immediate: true,
+        tabId: currentTabId
       });
       
       if (response && response.success) {
-        savedGain = gain;
+        currentGain = gain;
         console.log('[Popup] Volume saved:', gain);
-        // No success message for auto-save (less intrusive)
       }
     } catch (error) {
       console.error('[Popup] Failed to save volume:', error);
@@ -206,10 +172,8 @@
       });
       
       if (response && response.success) {
-        savedGain = response.gain;
-        pendingGain = response.gain;
+        currentGain = response.gain;
         updateVolumeDisplay(response.gain);
-        updateBadge(response.gain);
         console.log('[Popup] Loaded saved volume:', response.gain);
       }
     } catch (error) {
@@ -228,16 +192,15 @@
     try {
       const response = await chrome.runtime.sendMessage({
         type: 'resetVolume',
-        origin: currentOrigin
+        origin: currentOrigin,
+        tabId: currentTabId
       });
       
       if (response && response.success) {
-        savedGain = 1.0;
-        pendingGain = 1.0;
+        currentGain = 1.0;
         updateVolumeDisplay(1.0);
-        updateBadge(1.0);
         applyVolumeToPage(1.0);
-        showStatus('Volume reset to 100%');
+        showStatus('Reset to default');
         console.log('[Popup] Volume reset');
       }
     } catch (error) {
@@ -278,24 +241,15 @@
    * Event listeners
    */
   function setupEventListeners() {
-    // Volume slider input
+    // Volume slider input - immediate apply + auto-save
     volumeSlider.addEventListener('input', (e) => {
       const percent = parseInt(e.target.value, 10);
       const gain = percent / 100;
-      volumePercent.textContent = `${percent}%`;
       
-      // Update visual state
-      volumePercent.classList.remove('amplified', 'muted');
-      if (percent === 0) {
-        volumePercent.classList.add('muted');
-      } else if (percent > 100) {
-        volumePercent.classList.add('amplified');
-      }
+      // Update display immediately
+      updateVolumeDisplay(gain);
       
-      // Update slider color dynamically
-      updateSliderColor(percent);
-      
-      // Auto-save: apply immediately, save with debounce
+      // Apply to page immediately, auto-save after delay
       saveVolumeDebounced(gain, false);
     });
     

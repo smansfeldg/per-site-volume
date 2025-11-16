@@ -21,9 +21,12 @@
     
     <!-- Volume slider -->
     <div class="volume-control">
-      <div class="volume-header">
-        <label class="label" for="volumeSlider">Volume</label>
+      <label class="label" for="volumeSlider">
+        Volume
+      </label>
+      <div class="volume-display">
         <span id="volumePercent" class="volume-value">100%</span>
+        <span id="volumeStatus" class="volume-status">Default</span>
       </div>
       <input 
         type="range" 
@@ -36,10 +39,9 @@
       >
       <div class="slider-labels">
         <span>0%</span>
-        <span class="default-marker">100%</span>
+        <span>100%</span>
         <span>200%</span>
       </div>
-      <div class="auto-save-hint">Changes save automatically</div>
     </div>
     
     <!-- Action buttons -->
